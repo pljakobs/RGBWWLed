@@ -71,7 +71,9 @@ int main()
 	PWMOutput existing(bindings);
 	assert(existing.isInitialized());
 	existing.setWarmWhite(32768);
-	assert(bank.getDutyChan(6) == 2048);
+	const uint32_t expectedWw = uint32_t(roundf(32768 * (bank.getMaxDutyExt() / 65535.0f)));
+	assert(bank.getDutyChanExt(6) == expectedWw);
+	assert(bank.getDutyChan(6) == (expectedWw >> Esp32HardwarePwm::DitherBits));
 	assert(bank.fadeChan(6, 3000, 10));
 	const auto starts = Mock::starts;
 	{
@@ -83,7 +85,7 @@ int main()
 		// Noncontiguous bank-local indices and per-bank duty scaling are preserved.
 		view.setOutput(65535, 0, 0, 0, 32768);
 		assert(bank.getDutyChan(7) == 4095);
-		assert(secondary.getDutyChan(0) == 512);
+		assert(secondary.getDutyChanExt(0) == uint32_t(roundf(32768 * (secondary.getMaxDutyExt() / 65535.0f))));
 		assert(Mock::starts == starts && existing.isFadingChannel(RGBWW_CHANNELS::WW));
 		// A light's flush cannot latch another light's staged duty.
 		assert(secondary.setDutyChan(1, 100, false));
@@ -131,7 +133,9 @@ int main()
 		PWMOutput legacy(4, -1, -1, -1, 5, ownedConfig);
 		assert(legacy.isInitialized() && FadeWorker::instanceCount() == count + 1);
 		legacy.setOutput(65535, 0, 0, 0, 32768);
-		assert(legacy.getRed() == 4095 && legacy.getColdWhite() == 2048);
+		// getChannel() now reports extended (Q4) duty units.
+		assert(legacy.getRed() == 65520); // 4095 << 4
+		assert(legacy.getColdWhite() == int(roundf(32768 * (65520 / 65535.0f))));
 	}
 	assert(FadeWorker::instanceCount() == count);
 	std::cout << "borrowed PWM mapping, isolation, lifetime and compatibility tests passed\n";

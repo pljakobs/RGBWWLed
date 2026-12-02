@@ -75,7 +75,9 @@ PWMOutput::PWMOutput(int redPin, int greenPin, int bluePin, int wwPin, int cwPin
         auto* bank = _pPwm[_channelBank[i]];
         _bindings[i] = {bank, static_cast<uint8_t>(_channelMap[i])};
         _initialized = _initialized && bank != nullptr && bank->isInitialized();
-        _dutyRangeFactor[i] = bank != nullptr ? bank->getMaxDuty() / 65535.0f : 0.0f;
+        // Extended (Q4) duty units: the hardware dither bits preserve the full
+        // 16-bit channel precision instead of truncating to the timer resolution.
+        _dutyRangeFactor[i] = bank != nullptr ? bank->getMaxDutyExt() / 65535.0f : 0.0f;
     }
 }
 
@@ -96,7 +98,7 @@ PWMOutput::PWMOutput(const RGBWWPwmChannels& channels) : _bindings(channels), _b
             }
         }
         active = true;
-        _dutyRangeFactor[i] = binding.bank->getMaxDuty() / 65535.0f;
+        _dutyRangeFactor[i] = binding.bank->getMaxDutyExt() / 65535.0f;
     }
     if(!active) {
         debug_e("PWMOutput: no borrowed channels");
@@ -119,7 +121,7 @@ void PWMOutput::fadeChannel(int chan, int duty_16bit, uint32_t fade_ms, bool que
     const auto& binding = _bindings[chan];
     if(binding.bank == nullptr) return;
     const uint32_t scaledDuty = static_cast<uint32_t>(roundf(duty_16bit * _dutyRangeFactor[chan]));
-    if(!binding.bank->fadeChan(binding.channel, scaledDuty, fade_ms, queue)) {
+    if(!binding.bank->fadeChanExt(binding.channel, scaledDuty, fade_ms, queue)) {
         debug_e("PWMOutput: fade failed on channel %d", chan);
     }
 }
@@ -129,7 +131,7 @@ bool PWMOutput::fadeChannelWithCycleLimit(int chan, int duty_16bit, uint32_t fad
     const auto& binding = _bindings[chan];
     if(binding.bank == nullptr) return false;
     const uint32_t scaledDuty = static_cast<uint32_t>(roundf(duty_16bit * _dutyRangeFactor[chan]));
-    return binding.bank->fadeChanWithCycleLimit(binding.channel, scaledDuty, fade_ms, maxCycles, queue);
+    return binding.bank->fadeChanWithCycleLimitExt(binding.channel, scaledDuty, fade_ms, maxCycles, queue);
 }
 
 void PWMOutput::resetFadeQueue(int chan) {
@@ -160,7 +162,7 @@ void PWMOutput::setFrame(const std::array<int, RGBWW_CHANNELS::NUM_CHANNELS>& du
         const uint32_t target = std::lround(duties[i] * _dutyRangeFactor[i]);
         const bool active = bank.isFadingChan(binding.channel);
         if(active && (_frameTargetsValid & (1U << i)) != 0 && _frameTargets[i] == target) continue;
-        if(!active && bank.getDutyChan(binding.channel) == target) continue;
+        if(!active && bank.getDutyChanExt(binding.channel) == target) continue;
         const uint32_t frequency = bank.getFrequency();
         const int64_t remainingMs = (endUs - esp_timer_get_time()) / 1000;
         // Leave one PWM cycle for rounding and fade-completion dispatch.
@@ -172,13 +174,13 @@ void PWMOutput::setFrame(const std::array<int, RGBWW_CHANNELS::NUM_CHANNELS>& du
         if(active) {
             // Classic LEDC cannot abort: retain only the latest replacement frame.
             bank.resetQueue(binding.channel);
-            ok = bank.fadeChanWithCycleLimit(binding.channel, target, duration, PWM_MAX_FADE_CYCLES, true);
+            ok = bank.fadeChanWithCycleLimitExt(binding.channel, target, duration, PWM_MAX_FADE_CYCLES, true);
         } else
 #endif
         if(duration != 0) {
-            ok = bank.fadeChanWithCycleLimit(binding.channel, target, duration, PWM_MAX_FADE_CYCLES);
+            ok = bank.fadeChanWithCycleLimitExt(binding.channel, target, duration, PWM_MAX_FADE_CYCLES);
         } else {
-            ok = bank.setDutyChan(binding.channel, target);
+            ok = bank.setDutyChanExt(binding.channel, target);
         }
         if(!ok) {
             debug_e("PWMOutput: frame update failed on channel %u", unsigned(i));
@@ -302,7 +304,7 @@ int PWMOutput::getChannel(int chan) {
     if(chan < 0 || chan >= RGBWW_CHANNELS::NUM_CHANNELS) return 0;
 #if defined(ARCH_ESP32)
     const auto& binding = _bindings[chan];
-    return _initialized && binding.bank != nullptr ? binding.bank->getDutyChan(binding.channel) : 0;
+    return _initialized && binding.bank != nullptr ? binding.bank->getDutyChanExt(binding.channel) : 0;
 #else
     if(_channelMap[chan] == UNUSED_CHANNEL) return 0;
     return _pPwm != nullptr ? _pPwm->getDutyChan(static_cast<uint8_t>(_channelMap[chan])) : 0;
@@ -320,7 +322,7 @@ void PWMOutput::setChannel(int chan, int duty, bool update /* = true */) {
 #endif
 #if defined(ARCH_ESP32)
     const uint32 scaledDuty = uint32(roundf(duty * _dutyRangeFactor[chan]));
-    if(!binding.bank->setDutyChan(binding.channel, scaledDuty, update)) {
+    if(!binding.bank->setDutyChanExt(binding.channel, scaledDuty, update)) {
         debug_e("PWMOutput: duty write failed on channel %d", chan);
     }
 #else
