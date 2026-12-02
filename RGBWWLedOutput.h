@@ -59,6 +59,8 @@ public:
     int getColdWhite();
     void setOutput(int red, int green, int blue, int warmwhite, int coldwhite);
 
+    // On ESP32 this returns extended (Q4 fixed-point) duty units including the
+    // hardware dither fraction (see Esp32HardwarePwm::getDutyChanExt()).
     int getChannel(int chan);
     void setChannel(int channel, int duty, bool update = true);
 

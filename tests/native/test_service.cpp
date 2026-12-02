@@ -221,8 +221,8 @@ static void testPhysicalFrames()
     const auto output = light.getCurrentOutput();
     assert(color.v > 500 && color.v < 520);
     assert(output.ww > 240 && output.ww < 260);
-    const uint32_t expected = std::lround(light.getDimCurveValue(output.ww) * (bank.getMaxDuty() / 65535.0f));
-    assert(Mock::target[0][0] == expected);
+    const uint32_t expected = std::lround(light.getDimCurveValue(output.ww) * (bank.getMaxDutyExt() / 65535.0f));
+    assert(Mock::target[0][0] == (expected >> Esp32HardwarePwm::DitherBits));
     assert(bank.fadeQueues_[0].workerDurationMs <= 19);
     // Replacing an active microfade never accumulates a frame backlog.
     for(int i = 0; i < 20; ++i) {
@@ -447,7 +447,7 @@ static void testLinearRawOutput()
     auto value = light.getCurrentOutput().ww;
     assert(value > 0 && value < 1023);
     assert(Mock::target[0][0] == unsigned(std::lround(
-        light.linearPwmDuty(value) * (bank.getMaxDuty() / 65535.0f))));
+        light.linearPwmDuty(value) * (bank.getMaxDutyExt() / 65535.0f)) >> Esp32HardwarePwm::DitherBits));
     completeFrames();
     RequestHSVCT hsv;
     hsv.v = AbsOrRelValue(512);
@@ -457,8 +457,8 @@ static void testLinearRawOutput()
     ChannelOutput corrected(0, 0, 0, 512, 0);
     light.colorutils.correctBrightness(corrected);
     assert(light.getCurrentOutput().ww == corrected.ww);
-    assert(bank.getDutyChan(0) == unsigned(std::lround(
-        light.getDimCurveValue(corrected.ww) * (bank.getMaxDuty() / 65535.0f))));
+    assert(bank.getDutyChanExt(0) == unsigned(std::lround(
+        light.getDimCurveValue(corrected.ww) * (bank.getMaxDutyExt() / 65535.0f))));
     light.stopService();
     dispatch();
 }
