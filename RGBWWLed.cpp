@@ -441,8 +441,9 @@ void RGBWWLed::renderOutput(ChannelOutput& output, bool linear) {
 }
 
 int RGBWWLed::linearPwmDuty(int value) {
-    value = std::max(0, std::min(value, RGBWW_CALC_MAXVAL));
-    return (uint64_t(value) * calculate_pwm_max_value() + RGBWW_CALC_MAXVAL / 2) / RGBWW_CALC_MAXVAL;
+    const int rawMax = RGBWWRawRange::maxValue();
+    value = std::max(0, std::min(value, rawMax));
+    return (uint64_t(value) * calculate_pwm_max_value() + rawMax / 2) / rawMax;
 }
 
 int RGBWWLed::getPwmDutyForChannel(int pwmChannel, int value) const {
@@ -466,6 +467,20 @@ void RGBWWLed::setOutputRaw(int& red, int& green, int& blue, int& wwhite, int& c
 void RGBWWLed::setMode(ColorMode mode) {
     if(_mode == mode) return;
     if(mode == ColorMode::Raw) {
+        // _current_output still holds HSV-pipeline logical values
+        // (0..RGBWW_CALC_MAXVAL); rescale them into the RAW domain.
+        const int rawMax = RGBWWRawRange::maxValue();
+        if(rawMax != RGBWW_CALC_MAXVAL) {
+            auto toRaw = [rawMax](int value) {
+                value = std::max(0, std::min(value, RGBWW_CALC_MAXVAL));
+                return int((int64_t(value) * rawMax + RGBWW_CALC_MAXVAL / 2) / RGBWW_CALC_MAXVAL);
+            };
+            _current_output.r = toRaw(_current_output.r);
+            _current_output.g = toRaw(_current_output.g);
+            _current_output.b = toRaw(_current_output.b);
+            _current_output.ww = toRaw(_current_output.ww);
+            _current_output.cw = toRaw(_current_output.cw);
+        }
         colorDirectRAW(RequestChannelOutput(_current_output));
     } else {
         colorDirectHSV(RequestHSVCT(_current_color));

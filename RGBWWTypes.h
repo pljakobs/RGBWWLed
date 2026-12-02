@@ -18,6 +18,35 @@ enum class LightType : uint8_t {
     SINGLE,
 };
 
+/**
+ * Runtime-configurable range of the RAW channel domain.
+ *
+ * RAW channel values (API input, animation state, current output) use
+ * 0..maxValue(). The default is RGBWW_CALC_DEPTH bits (the historical
+ * 0..1023 range). The application may widen it to the PWM backend's useful
+ * bit width - e.g. the LEDC integer duty resolution plus the hardware
+ * dither bits - capped at 16 because the output pipeline is 16-bit.
+ */
+class RGBWWRawRange {
+public:
+    static constexpr uint8_t MAX_BITS = 16;
+
+    static uint8_t bitWidth() {
+        return _bits;
+    }
+
+    static int maxValue() {
+        return (1 << _bits) - 1;
+    }
+
+    static void setBitWidth(uint8_t width) {
+        _bits = width < 1 ? 1 : (width > MAX_BITS ? MAX_BITS : width);
+    }
+
+private:
+    static inline uint8_t _bits = RGBWW_CALC_DEPTH;
+};
+
 struct RampTimeOrSpeed {
     enum class Type {
         Speed, Time
@@ -41,7 +70,7 @@ struct RampTimeOrSpeed {
 class AbsOrRelValue {
 public:
     enum class Type {
-        Raw,   // 0 - 1023
+        Raw,   // 0 - RGBWWRawRange::maxValue()
         Hue,   // -> 0 - 360
         Percent, // 0 - 100
         Ct // no check
@@ -169,7 +198,7 @@ private:
     int fixRangeLimits(int val) const {
         switch (_type) {
         case Type::Raw:
-            val = constrain(val, 0, 1023);
+            val = constrain(val, 0, RGBWWRawRange::maxValue());
             break;
         case Type::Hue:
             if (val < 0)

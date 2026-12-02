@@ -463,6 +463,63 @@ static void testLinearRawOutput()
     dispatch();
 }
 
+// Widened RAW domain: with RGBWWRawRange set to the full 16 bits (e.g. 12-bit
+// LEDC + 4 dither bits), the API accepts 0..65535 and maps it losslessly onto
+// the 16-bit output pipeline.
+static void testWideRawRange()
+{
+    Mock::now = 17000000;
+    assert(RGBWWRawRange::maxValue() == RGBWW_CALC_MAXVAL);
+    RGBWWRawRange::setBitWidth(16);
+    assert(RGBWWRawRange::bitWidth() == 16 && RGBWWRawRange::maxValue() == 65535);
+    // Input clamping follows the runtime raw range
+    assert(AbsOrRelValue(70000, AbsOrRelValue::Type::Raw).getValue() == 65535);
+    assert(AbsOrRelValue(54321, AbsOrRelValue::Type::Raw).getValue() == 54321);
+
+    Esp32HardwarePwm::Config config;
+    config.timer.resolution = static_cast<ledc_timer_bit_t>(12);
+    std::vector<uint8_t> pins{1};
+    Esp32HardwarePwm bank(pins, config);
+    RGBWWPwmChannels bindings{};
+    bindings[RGBWW_CHANNELS::WW] = {&bank, 0};
+    Light light;
+    assert(light.init(LightType::SINGLE, bindings));
+    assert(light.startService());
+    // Identity mapping raw -> 16-bit duty across the whole range
+    assert(light.linearPwmDuty(0) == 0);
+    assert(light.linearPwmDuty(54321) == 54321);
+    assert(light.linearPwmDuty(65535) == 65535);
+    assert(light.linearPwmDuty(70000) == 65535);
+    assert(light.setRAW(raw(65535)));
+    Mock::now += 20000;
+    RGBWWLedService::service();
+    assert(light.getCurrentOutput().ww == 65535);
+    // Full scale reaches the extended duty maximum (integer duty + dither bits)
+    assert(bank.getDutyChanExt(0) == bank.getMaxDutyExt());
+    assert(light.setRAW(raw(54321)));
+    Mock::now += 20000;
+    RGBWWLedService::service();
+    assert(light.getCurrentOutput().ww == 54321);
+    assert(bank.getDutyChanExt(0) ==
+           unsigned(std::lround(54321 * (bank.getMaxDutyExt() / 65535.0f))));
+    // Switching HSV -> Raw rescales the logical output into the raw domain
+    RequestHSVCT hsv;
+    hsv.v = AbsOrRelValue(RGBWW_CALC_MAXVAL);
+    light.setMode(RGBWWLed::ColorMode::Hsv);
+    assert(light.setHSV(hsv));
+    Mock::now += 20000;
+    RGBWWLedService::service();
+    const int logical = light.getCurrentOutput().ww;
+    light.setMode(RGBWWLed::ColorMode::Raw);
+    Mock::now += 20000;
+    RGBWWLedService::service();
+    const int expected = int((int64_t(logical) * 65535 + RGBWW_CALC_MAXVAL / 2) / RGBWW_CALC_MAXVAL);
+    assert(light.getCurrentOutput().ww == expected);
+    light.stopService();
+    dispatch();
+    RGBWWRawRange::setBitWidth(RGBWW_CALC_DEPTH);
+}
+
 int main()
 {
     testAdvanceEquivalence();
@@ -475,5 +532,6 @@ int main()
     testModeSwitchBaseline();
     testInterruptionAndRequeue();
     testLinearRawOutput();
+    testWideRawRange();
     std::cout << "shared animation worker, frame skipping, queue, pause and notification tests passed\n";
 }

@@ -18,6 +18,22 @@ void advanceSteps(uint32_t& available, int& current, int total)
     current += consumed;
     available -= consumed;
 }
+
+// RAW channels animate over the runtime raw range; HSV channels keep the
+// fixed calculation range.
+int channelRangeMax(CtrlChannel ch)
+{
+    switch (ch) {
+    case CtrlChannel::Red:
+    case CtrlChannel::Green:
+    case CtrlChannel::Blue:
+    case CtrlChannel::WarmWhite:
+    case CtrlChannel::ColdWhite:
+        return RGBWWRawRange::maxValue();
+    default:
+        return RGBWW_CALC_MAXVAL;
+    }
+}
 }
 
 RGBWWLedAnimation::RGBWWLedAnimation(RGBWWLed const * rgbled, CtrlChannel ch, Type type, bool requeue, const String& name) :
@@ -125,7 +141,7 @@ bool AnimTransition::init() {
         break;
     }
     case RampTimeOrSpeed::Type::Speed: {
-        const double diffPerc = (abs(_finalval - _baseval) / static_cast<double>(RGBWW_CALC_MAXVAL)) * 100;
+        const double diffPerc = (abs(_finalval - _baseval) / static_cast<double>(channelRangeMax(_ctrlChannel))) * 100;
         _steps = static_cast<int>((diffPerc / _ramp.value) * 60 * 1000 + 0.5 / RGBWW_MINTIMEDIFF);
         break;
     }
@@ -294,9 +310,11 @@ bool AnimBlink::init() {
         _value = _prevvalue + RGBWW_CALC_HUEWHEELMAX / 2;
         RGBWWColorUtils::circleHue(_value);
         break;
-    default:
-        _value = (_prevvalue > (RGBWW_CALC_MAXVAL / 2)) ? 0 : RGBWW_CALC_MAXVAL;
+    default: {
+        const int rangeMax = channelRangeMax(_ctrlChannel);
+        _value = (_prevvalue > (rangeMax / 2)) ? 0 : rangeMax;
         break;
+    }
     }
     return true;
 }

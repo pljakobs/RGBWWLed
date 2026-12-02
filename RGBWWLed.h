@@ -346,8 +346,8 @@ public:
     PWMOutput* getPwmOutput() { return _pwm_output; }
 
     /**
-     * Map a logical channel value (0..RGBWW_CALC_MAXVAL) to the 16-bit output duty
-     * for RAW output, bypassing brightness correction and the dimming curve.
+     * Map a logical RAW channel value (0..RGBWWRawRange::maxValue()) to the 16-bit
+     * output duty for RAW output, bypassing brightness correction and the dimming curve.
      */
     int getPwmDutyForChannel(int pwmChannel, int value) const;
 
